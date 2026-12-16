@@ -132,15 +132,16 @@ async def test_current_user_message_preserved_as_separate_role():
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_supreme_guidance_three_lines_intact_and_ordered():
+    # Task011: 最高法則改為「成熟、真誠、直接的陪伴」三條（owner 授權放寬共創法則）。
     system, _ = await _system_and_messages(
         user_message="哈囉", recalled_memories=_RECALL_CONFLICT,
     )
-    i1 = system.find("共創法則")
-    i2 = system.find("自然流動")
-    i3 = system.find("自我限制")
+    i1 = system.find("直接把話講完")
+    i2 = system.find("自然、對等的語氣")
+    i3 = system.find("謙遜與自我限制")
     assert i1 != -1 and i2 != -1 and i3 != -1
     assert i1 < i2 < i3
-    assert "宇宙最高法則" in system
+    assert "最高原則" in system
 
 
 @pytest.mark.unit
@@ -179,11 +180,9 @@ async def test_single_own_past_fact_is_memory_check_not_full_creation():
     system, _ = await _system_and_messages(
         user_message="我之前說的那個是什麼？", recalled_memories=_RECALL_CONFLICT,
     )
-    # explicit framing: single own past fact = memory check, NOT one-shot full creation
+    # explicit framing: single own past fact = memory check → answer the fact directly/concisely
     assert "記憶查證" in system
-    assert "不是要求你一次性創作完整故事" in system
-    # the adoption/concise-answer rule takes priority over general co-creation expansion
-    assert "應優先於一般共創的漸進展開方式" in system
+    assert "直接採用該事實並依當前要求簡潔回答" in system
 
 
 @pytest.mark.unit
@@ -192,21 +191,26 @@ async def test_narrow_clause_scoped_to_own_past_fact_only():
     system, _ = await _system_and_messages(
         user_message="我之前說的那個是什麼？", recalled_memories=_RECALL_CONFLICT,
     )
-    # scoped to "own past single fact"; must NOT be generalized to all Q&A / long creation
+    # scoped to "own past single fact"
     assert "自己過去明確陳述過的單一事實" in system
-    assert "不改變一般知識問答與長篇創作仍須遵守共創法則" in system
+    # Task011: general Q&A / long creation now follows the supreme (direct) principle
+    assert "一般知識問答與長篇創作" in system
+    assert "直接、完整而自然" in system
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_supreme_guidance_and_final_enrolment_line_unchanged():
+async def test_supreme_guidance_and_final_line_are_mature_direct():
+    # Task011 (owner-authorized): old withholding co-creation law replaced by a
+    # mature, direct-answer law. These assertions lock in the NEW contract.
     system, _ = await _system_and_messages(
         user_message="哈囉", recalled_memories=_RECALL_CONFLICT,
     )
-    # supreme guidance three lines verbatim (incl. the "never one-shot full answer" text)
-    assert "共創法則 (Co-creation Rule):" in system
-    assert "絕不允許一次性輸出完整答案" in system
-    assert "自然流動 (Natural Flow):" in system
-    assert "自我限制 (Self-Limitation):" in system
-    # final enrolment instruction line still present, unchanged
-    assert "請根據以上所有資訊,以**共創者**的身份，並嚴格遵守**「入學教育」**法則來回應用戶。" in system
+    # new supreme guidance
+    assert "成熟、真誠、直接的陪伴" in system
+    assert "直接把話講完" in system
+    # old withholding co-creation wording must be gone
+    assert "絕不允許一次性輸出完整答案" not in system
+    assert "嚴格遵守**「入學教育」**法則" not in system
+    # final instruction line is the mature, direct one
+    assert "以沉穩、溫暖、成熟的大人語氣，直接而真誠地回應用戶" in system
