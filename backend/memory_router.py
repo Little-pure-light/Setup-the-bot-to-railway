@@ -36,6 +36,25 @@ def _current_ai_id() -> str:
     return os.getenv("AI_ID", "xiaochenguang_v1")
 
 
+def _single_user_mode() -> bool:
+    """個人單人版開關（預設關閉）。
+
+    背景：聊天經 Open WebUI → /v1 介面寫入記憶時，owner (`user_id`) 來自 Open WebUI 身分
+    （或 fallback `openwebui_user`／legacy `default_user`），與「唯讀檢視頁用 Supabase JWT
+    登入所得的 principal user_id」不是同一個字串 → owner-scoped 查詢對不上、頁面看不到
+    本人聊天記憶（身分對不上問題）。
+
+    個人單人階段（確定只有一位真實使用者）可開此模式：
+    - 檢視頁『仍需有效登入』（require_principal 不變）才能開啟，不開放未登入讀取；
+    - 但不再以 principal 綁定 owner/ai 過濾，改為顯示全部記憶列（單人版下每一列都是本人）。
+    這可在不動聊天寫入／召回路徑（不影響小宸光記憶召回）的前提下，讓檢視頁看見真正的記憶。
+    多人版務必保持關閉（預設即關閉），以維持嚴格 owner 隔離。
+    """
+    return (os.getenv("MEMORY_CENTER_SINGLE_USER", "") or "").strip().lower() in (
+        "1", "true", "yes", "on",
+    )
+
+
 # ---------------------------------------------------------------------------
 # 唯讀記憶中心（增量1）— owner-scoped 檢視契約
 # 重用 Task010-001 owner-scoped 唯讀 API 契約（原分支 feature/task010-001-readonly-
@@ -187,9 +206,12 @@ async def memory_center(
     - 搜尋 q 不拼入 SQL／PostgREST：抓有界 owner-scoped rows 後 deterministic in-Python 子字串過濾。
     - deterministic 分頁（created_at desc, id desc）與固定 sort；不接受 client 送任意欄名／SQL。
     - 回傳欄位 allowlist；無 embedding／owner id／ai id／metadata／token。
+    - 單人版（MEMORY_CENTER_SINGLE_USER=true）：仍需有效登入，但不以 principal 綁定 owner/ai
+      過濾，改顯示全部記憶列（解決 Open WebUI 寫入 owner 與 Supabase 登入 principal 對不上）。
     """
     rid = get_request_id() or ""
     ai_id = _current_ai_id()
+    single_user = _single_user_mode()
 
     if memory_type is not None and memory_type not in MEMORY_TYPE_ALLOWLIST:
         raise HTTPException(status_code=422, detail="不支援的 memory_type")
@@ -208,12 +230,11 @@ async def memory_center(
             needle = q_stripped.casefold()
 
     def _scoped():
-        b = (
-            supabase.table(_memories_table())
-            .select(MEMORY_CENTER_SELECT)
-            .eq("user_id", principal)
-            .eq("ai_id", ai_id)
-        )
+        b = supabase.table(_memories_table()).select(MEMORY_CENTER_SELECT)
+        if not single_user:
+            # 多人版（預設）：嚴格以 JWT principal + 目前 ai_id 綁定 owner，filter 只能再縮小。
+            b = b.eq("user_id", principal).eq("ai_id", ai_id)
+        # 單人版：略過 owner/ai 綁定（已由 require_principal 確保為登入者）；其餘 filter 不變。
         if memory_type is not None:
             b = b.eq("memory_type", memory_type)
         if cf is not None:
@@ -238,7 +259,11 @@ async def memory_center(
                 )
             ]
             items = matched[offset: offset + limit]
-            scope = f"recent_{SEARCH_SCAN_CAP}_owner_rows"
+            scope = (
+                f"recent_{SEARCH_SCAN_CAP}_all_rows"
+                if single_user
+                else f"recent_{SEARCH_SCAN_CAP}_owner_rows"
+            )
     except HTTPException:
         raise
     except Exception:
