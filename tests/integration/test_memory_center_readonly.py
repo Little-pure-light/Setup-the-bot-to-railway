@@ -263,6 +263,69 @@ def test_search_scope_disclosed_and_owner_scoped(client):
 
 
 # --------------------------------------------------------------------------
+# 單人版（MEMORY_CENTER_SINGLE_USER）— 解決「身分對不上」：仍需登入，但顯示全部記憶
+# --------------------------------------------------------------------------
+
+def test_single_user_mode_drops_owner_and_ai_filter(client, monkeypatch):
+    c, state, _ = client
+    monkeypatch.setenv("MEMORY_CENTER_SINGLE_USER", "true")
+    state["data"] = []
+    r = c.get("/api/memory-center", headers=_auth())
+    assert r.status_code == 200
+    # 單人版：不再以 owner/ai 綁定過濾
+    eqs = state.get("eq", {})
+    assert "user_id" not in eqs
+    assert "ai_id" not in eqs
+
+
+def test_single_user_mode_still_requires_login(client, monkeypatch):
+    # 單人版仍需有效登入；未登入不得讀取任何資料。
+    c, _, _ = client
+    monkeypatch.setenv("MEMORY_CENTER_SINGLE_USER", "true")
+    r = c.get("/api/memory-center")
+    assert r.status_code == 401
+    assert "items" not in r.json()
+
+
+def test_single_user_mode_returns_rows_regardless_of_stored_owner(client, monkeypatch):
+    # 記憶列實際 owner 為 Open WebUI 寫入身分（與登入 principal 不同），單人版仍能看見。
+    c, state, _ = client
+    monkeypatch.setenv("MEMORY_CENTER_SINGLE_USER", "true")
+    state["data"] = [
+        {
+            "id": 9, "memory_type": "conversation", "created_at": "2026-12-01T00:00:00+00:00",
+            "conversation_id": "owui-1", "user_message": "今天很開心", "assistant_message": "太好了",
+            "importance_score": 0.6, "access_count": 3,
+            # 實際儲存 owner 與 principal 不同（Open WebUI fallback），且夾帶敏感欄位
+            "user_id": "openwebui_user", "ai_id": AI_ID, "embedding": [0.1], "token": MARKER,
+        }
+    ]
+    r = c.get("/api/memory-center", headers=_auth())
+    assert r.status_code == 200
+    items = r.json()["items"]
+    assert [it["id"] for it in items] == [9]
+    # 仍只回安全欄位
+    for forbidden in ("user_id", "ai_id", "embedding", "token"):
+        assert forbidden not in items[0]
+
+
+def test_single_user_mode_search_scope_discloses_all_rows(client, monkeypatch):
+    c, state, _ = client
+    monkeypatch.setenv("MEMORY_CENTER_SINGLE_USER", "true")
+    state["data"] = [
+        {
+            "id": 2, "memory_type": "conversation", "created_at": "2026-08-02T00:00:00+00:00",
+            "conversation_id": "c2", "user_message": "喜歡看海", "assistant_message": "海很療癒",
+            "importance_score": 0.5, "access_count": 1,
+        },
+    ]
+    r = c.get("/api/memory-center?q=海", headers=_auth())
+    assert r.status_code == 200
+    # 誠實揭露：單人版搜尋範圍為最近 N 筆「全部」列（非 owner 列）
+    assert r.json()["search_scope"] == "recent_200_all_rows"
+
+
+# --------------------------------------------------------------------------
 # 錯誤去敏
 # --------------------------------------------------------------------------
 
